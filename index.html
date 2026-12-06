@@ -53,8 +53,28 @@
       </div>
     </section>
 
-    <button id="fedBtn" class="fed" type="button">🍼 رضع الآن</button>
+    <!-- RTL row: the first button sits on the right, the second on the left -->
+    <div class="feed-row">
+      <button id="fedBtn" class="fed" type="button">🍼 رضع الآن</button>
+      <button id="customBtn" class="custom-feed" type="button" aria-label="تسجيل رضعة بوقت آخر">
+        <span class="custom-icon" aria-hidden="true">🕒</span>
+        <span class="custom-text" aria-hidden="true">وقت آخر</span>
+      </button>
+    </div>
   </main>
+
+  <dialog id="customDialog" class="dialog">
+    <form id="customForm" novalidate>
+      <h2>وقت الرضعة</h2>
+      <p class="hint">اختر وقت الرضعة إذا نسيت تسجيلها، أو لتصحيح آخر رضعة.</p>
+      <input id="customInput" class="session-input" type="datetime-local" dir="ltr" required>
+      <p id="customError" class="session-error" aria-live="polite"></p>
+      <div class="dialog-actions">
+        <button class="btn-primary" type="submit">حفظ</button>
+        <button id="cancelCustom" class="btn-secondary" type="button">إلغاء</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="sessionDialog" class="dialog">
     <form id="sessionForm" novalidate>

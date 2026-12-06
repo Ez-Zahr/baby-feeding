@@ -21,7 +21,10 @@ const lsStateKey = (s) => `state:${s}`;
 const MONTHS = ["يناير","فبراير","مارس","أبريل","مايو","يونيو",
   "يوليو","أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر"];
 
-// State: { lastFed: <ms | null>, interval: <hours>, dirty: { lastFed?, interval? } }
+// State: { lastFed: <ms | null>, fedSetAt: <ms | null>, interval: <hours>,
+//          dirty: { lastFed?, interval? } }
+// `fedSetAt` is when lastFed was last edited (differs from lastFed when a
+// past time is entered); when phones disagree, the later edit wins.
 // `dirty` marks fields changed on this phone and not yet saved to the server.
 let session = null;
 let state = null;
@@ -41,6 +44,9 @@ const el = {
   sessionForm: $("sessionForm"), sessionInput: $("sessionInput"),
   sessionError: $("sessionError"), generate: $("generate"),
   share: $("share"), cancelSession: $("cancelSession"),
+  customBtn: $("customBtn"), customDialog: $("customDialog"),
+  customForm: $("customForm"), customInput: $("customInput"),
+  customError: $("customError"), cancelCustom: $("cancelCustom"),
 };
 
 // ---------- Formatting ----------
@@ -128,14 +134,16 @@ function readLocal(s) {
   try {
     const v = JSON.parse(localStorage.getItem(lsStateKey(s)));
     if (v && typeof v === "object") {
+      const lastFed = typeof v.lastFed === "number" ? v.lastFed : null;
       return {
-        lastFed: typeof v.lastFed === "number" ? v.lastFed : null,
+        lastFed,
+        fedSetAt: typeof v.fedSetAt === "number" ? v.fedSetAt : lastFed,
         interval: clampInterval(v.interval ?? DEFAULT_INTERVAL),
         dirty: v.dirty && typeof v.dirty === "object" ? v.dirty : {},
       };
     }
   } catch (e) {}
-  return { lastFed: null, interval: DEFAULT_INTERVAL, dirty: {} };
+  return { lastFed: null, fedSetAt: null, interval: DEFAULT_INTERVAL, dirty: {} };
 }
 
 function writeLocal() {
@@ -161,11 +169,15 @@ async function load() {
       if (!res.ok) throw new Error(res.status);
       const data = await res.json();
       if (s !== session) return;
-      // Last feeding only moves forward, so the newer timestamp always wins:
-      // this keeps an unsaved local tap and a newer tap from another phone.
+      // The later edit wins: this keeps an unsaved local change, takes a
+      // newer change from another phone, and ignores a reply that predates
+      // an edit made here while the request was in flight.
       const remoteFed = typeof data.lastFed === "number" ? data.lastFed : null;
-      if (remoteFed && (!state.lastFed || remoteFed > state.lastFed)) {
+      const remoteSetAt = typeof data.fedSetAt === "number" ? data.fedSetAt : remoteFed;
+      if (remoteFed && (!state.fedSetAt || remoteSetAt > state.fedSetAt ||
+          (remoteSetAt === state.fedSetAt && !state.dirty.lastFed))) {
         state.lastFed = remoteFed;
+        state.fedSetAt = remoteSetAt;
         delete state.dirty.lastFed;
       }
       // Keep a local interval change that is unsaved, or was made while
@@ -193,6 +205,7 @@ async function save() {
   const s = session;
   const sent = {};
   for (const k of Object.keys(state.dirty)) sent[k] = state[k];
+  if (state.dirty.lastFed) sent.fedSetAt = state.fedSetAt;
   setSync("جارٍ الحفظ…");
   try {
     let res = await fetch(entryUrl(), {
@@ -202,7 +215,9 @@ async function save() {
     });
     if (res.status === 404) {
       // Entry doesn't exist yet: PATCH can't create it, so write it whole.
-      Object.assign(sent, { lastFed: state.lastFed, interval: state.interval });
+      Object.assign(sent, {
+        lastFed: state.lastFed, fedSetAt: state.fedSetAt, interval: state.interval,
+      });
       res = await fetch(entryUrl(), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -213,7 +228,10 @@ async function save() {
     if (s === session) {
       // Clear only fields that haven't changed again since this request left.
       for (const k of Object.keys(sent)) {
-        if (state[k] === sent[k]) delete state.dirty[k];
+        if (state.dirty[k] && state[k] === sent[k] &&
+            (k !== "lastFed" || state.fedSetAt === sent.fedSetAt)) {
+          delete state.dirty[k];
+        }
       }
       writeLocal();
       setSync(isDirty() ? "جارٍ الحفظ…" : "تم الحفظ");
@@ -244,12 +262,53 @@ el.fedBtn.addEventListener("click", () => {
   if (state.lastFed && Date.now() - state.lastFed < 2 * 60 * 60000) {
     if (!confirm("سُجّلت رضعة قبل أقل من ساعتين. هل تريد تسجيل رضعة جديدة؟")) return;
   }
+  setLastFed(Date.now());
+});
+
+function setLastFed(ms) {
   editSeq++;
-  state.lastFed = Date.now();
+  state.lastFed = ms;
+  state.fedSetAt = Date.now();
   state.dirty.lastFed = true;
   writeLocal();
   tick();
   flush();
+}
+
+// ---------- Feeding at a chosen time ----------
+const pad2 = (n) => String(n).padStart(2, "0");
+// Local time in the format <input type="datetime-local"> expects.
+function toLocalInput(ms) {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}` +
+    `T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+el.customBtn.addEventListener("click", () => {
+  const now = Date.now();
+  el.customInput.value = toLocalInput(now);
+  el.customInput.max = toLocalInput(now);
+  el.customError.textContent = "";
+  el.customDialog.showModal();
+});
+el.cancelCustom.addEventListener("click", () => el.customDialog.close());
+el.customForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const ms = new Date(el.customInput.value).getTime(); // parsed as local time
+  if (!el.customInput.value || Number.isNaN(ms)) {
+    el.customError.textContent = "اختر التاريخ والوقت.";
+    return;
+  }
+  if (ms > Date.now() + 60000) {
+    el.customError.textContent = "لا يمكن اختيار وقت في المستقبل.";
+    return;
+  }
+  if (state.lastFed && ms < state.lastFed &&
+      !confirm(`آخر رضعة مسجّلة أحدث (${formatDate(state.lastFed)}). هل تريد استبدالها بهذا الوقت؟`)) {
+    return;
+  }
+  el.customDialog.close();
+  setLastFed(ms);
 });
 
 function changeInterval(delta) {

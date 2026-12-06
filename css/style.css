@@ -120,9 +120,15 @@ h1 { font-size: 1.5rem; font-weight: 700; }
 .step:active { background: var(--accent); color: #fff; }
 .step:disabled { opacity: 0.35; }
 
-.fed {
+.feed-row {
   margin-top: auto;
-  width: 100%;
+  display: flex;
+  gap: 10px;
+}
+
+.fed {
+  flex: 1;
+  min-width: 0;
   padding: 22px;
   border: none;
   border-radius: var(--radius);
@@ -197,3 +203,23 @@ h1 { font-size: 1.5rem; font-weight: 700; }
 .btn-primary { border: none; background: var(--accent); color: #fff; }
 .btn-primary:active { background: var(--accent-dark); }
 .btn-secondary { border: 1px solid var(--border); background: transparent; color: var(--text); }
+
+/* ---------- Feeding at a chosen time ---------- */
+.custom-feed {
+  flex: 0 0 25%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 8px 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+.custom-feed:active { background: var(--border); }
+.custom-icon { font-size: 1.4rem; line-height: 1; }
+.custom-text { font-size: 0.75rem; font-weight: 600; white-space: nowrap; }
