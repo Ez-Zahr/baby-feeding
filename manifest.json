@@ -1,14 +1,14 @@
 {
   "id": "./",
-  "name": "رعاية — مواعيد طفلك",
-  "short_name": "رعاية",
+  "name": "مهد — مواعيد طفلك",
+  "short_name": "مهد",
   "description": "مواعيد طفلك في مكان واحد: الرضاعة، الأدوية، الفيتامينات، وكل ما تحدده.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#faf6f1",
-  "theme_color": "#faf6f1",
+  "background_color": "#f7f5fc",
+  "theme_color": "#f7f5fc",
   "icons": [
     {
       "src": "icons/icon-192.png",
