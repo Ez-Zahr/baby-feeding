@@ -1,331 +1,258 @@
-// ---------------------------------------------------------------------------
-// Storage: each tracking session lives in its own MantleDB namespace,
-// NS_PREFIX + <session name>. The session name is chosen (or generated) on
-// first launch and kept in localStorage; phones that use the same name share
-// the same data. Anyone who knows a name can read and edit its data, so
-// generated names are long and random.
-// ---------------------------------------------------------------------------
-const MANTLE_BASE = "https://mantledb.sh/v2";
-const NS_PREFIX = "baby-feeding-"; // internal, keep stable across rebrands
-const ENTRY = "state";
+import * as store from "./store.js";
+import {
+  UNIT_MS, formatWhen, formatDate, formatDuration, formatEvery, toLocalInput,
+} from "./format.js";
 
-const DEFAULT_INTERVAL = 3; // hours
-const MIN_INTERVAL = 1;
-const MAX_INTERVAL = 12;
-const SOON_MS = 15 * 60000; // highlight when next feeding is within 15 min
-const SAVE_DEBOUNCE_MS = 800;
+const SOON_MIN_MS = 15 * 60000;
 
-const LS_SESSION = "session";
-const lsStateKey = (s) => `state:${s}`;
-
-const MONTHS = ["يناير","فبراير","مارس","أبريل","مايو","يونيو",
-  "يوليو","أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر"];
-
-// State: { lastFed: <ms | null>, fedSetAt: <ms | null>, interval: <hours>,
-//          dirty: { lastFed?, interval? } }
-// `fedSetAt` is when lastFed was last edited (differs from lastFed when a
-// past time is entered); when phones disagree, the later edit wins.
-// `dirty` marks fields changed on this phone and not yet saved to the server.
-let session = null;
-let state = null;
-let editSeq = 0;        // bumps on every local edit; lets load() spot stale replies
-let saving = false;
-let saveAgain = false;
-let saveTimer = null;
-let tickTimer = null;
+const EMOJIS = ["🍼", "💊", "☀️", "💧", "🧷", "🛁", "😴", "🩺", "🌡️", "⭐"];
 
 const $ = (id) => document.getElementById(id);
 const el = {
-  sync: $("sync"), lastFed: $("lastFed"), lastFedAgo: $("lastFedAgo"),
-  nextCard: $("nextCard"), nextFeed: $("nextFeed"), countdown: $("countdown"),
-  interval: $("interval"), intervalUnit: $("intervalUnit"), minus: $("minus"),
-  plus: $("plus"), fedBtn: $("fedBtn"), refresh: $("refresh"),
+  sync: $("sync"), refresh: $("refresh"), list: $("list"), empty: $("empty"),
+  addBtn: $("addBtn"), emptyAdd: $("emptyAdd"),
   sessionBtn: $("sessionBtn"), sessionDialog: $("sessionDialog"),
   sessionForm: $("sessionForm"), sessionInput: $("sessionInput"),
   sessionError: $("sessionError"), generate: $("generate"),
   share: $("share"), cancelSession: $("cancelSession"),
-  customBtn: $("customBtn"), customDialog: $("customDialog"),
-  customForm: $("customForm"), customInput: $("customInput"),
-  customError: $("customError"), cancelCustom: $("cancelCustom"),
+  catDialog: $("catDialog"), catForm: $("catForm"), catTitle: $("catTitle"),
+  emojiInput: $("emojiInput"), emojiChoices: $("emojiChoices"),
+  nameInput: $("nameInput"), everyInput: $("everyInput"), unitInput: $("unitInput"),
+  catError: $("catError"), catEditOnly: $("catEditOnly"), moveUp: $("moveUp"),
+  moveDown: $("moveDown"), deleteCat: $("deleteCat"), cancelCat: $("cancelCat"),
+  timeDialog: $("timeDialog"), timeForm: $("timeForm"), timeTitle: $("timeTitle"),
+  timeInput: $("timeInput"), timeError: $("timeError"), cancelTime: $("cancelTime"),
 };
 
-// ---------- Formatting ----------
-// "29 أكتوبر، 02:30 م"
-function formatDate(ms) {
-  const d = new Date(ms);
-  let h = d.getHours();
-  const ampm = h >= 12 ? "م" : "ص";
-  h = h % 12 || 12;
-  const hh = String(h).padStart(2, "0");
-  const mm = String(d.getMinutes()).padStart(2, "0");
-  return `${d.getDate()} ${MONTHS[d.getMonth()]}، ${hh}:${mm} ${ampm}`;
+// ---------- Category cards ----------
+const cards = new Map(); // id → card element
+let tickTimer = null;
+
+function h(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text != null) n.textContent = text;
+  return n;
 }
 
-// "2 س 05 د" / "15 د"
-function formatDuration(ms) {
-  const totalMin = Math.floor(Math.abs(ms) / 60000);
-  const h = Math.floor(totalMin / 60);
-  const m = totalMin % 60;
-  if (h === 0) return `${m} د`;
-  return `${h} س ${String(m).padStart(2, "0")} د`;
+function makeCard(id) {
+  const card = h("article", "cat");
+  card.dataset.id = id;
+  // Icon + name: tapping it opens the edit dialog.
+  const head = h("button", "cat-head");
+  head.type = "button";
+  head.addEventListener("click", () => openCatDialog(id));
+  const icon = h("span", "cat-icon");
+  icon.setAttribute("aria-hidden", "true");
+  const title = h("span", "cat-title");
+  const nameRow = h("span", "cat-name-row");
+  const name = h("span", "cat-name");
+  const more = h("span", "cat-more", "⋯");
+  more.setAttribute("aria-hidden", "true");
+  nameRow.append(name, more);
+  const every = h("span", "cat-every");
+  title.append(nameRow, every);
+  head.append(icon, title);
+  const lines = h("div", "cat-lines");
+  const last = h("p", "cat-line cat-last");
+  const next = h("p", "cat-line cat-next");
+  lines.append(last, next);
+  const actions = h("div", "cat-actions");
+  // RTL: the first button sits on the right, the second on the left.
+  const done = h("button", "cat-done", "✓ الآن");
+  done.type = "button";
+  done.addEventListener("click", () => doneNow(id));
+  const time = h("button", "cat-time", "🕒");
+  time.type = "button";
+  time.setAttribute("aria-label", "تسجيل بوقت آخر");
+  time.addEventListener("click", () => openTimeDialog(id));
+  actions.append(done, time);
+  card.append(head, actions, lines);
+  card._el = { head, icon, name, every, last, next, done };
+  return card;
 }
 
-// Arabic plural for hours: 1 ساعة، 2 ساعتان، 3–10 ساعات، 11+ ساعة
-function hoursWord(n) {
-  if (n === 1) return "ساعة";
-  if (n === 2) return "ساعتان";
-  if (n >= 3 && n <= 10) return "ساعات";
-  return "ساعة";
-}
+function updateCard(card, c, now) {
+  const e = card._el;
+  e.icon.textContent = c.emoji || c.name.slice(0, 1);
+  e.name.textContent = c.name;
+  e.every.textContent = formatEvery(c.every, c.unit);
+  e.done.setAttribute("aria-label", `تسجيل ${c.name} الآن`);
+  e.head.setAttribute("aria-label", `تعديل ${c.name}`);
 
-// ---------- Rendering ----------
-function render() {
-  el.interval.textContent = state.interval;
-  el.intervalUnit.textContent = hoursWord(state.interval);
-  el.minus.disabled = state.interval <= MIN_INTERVAL;
-  el.plus.disabled = state.interval >= MAX_INTERVAL;
-
-  if (!state.lastFed) {
-    el.lastFed.textContent = "—";
-    el.lastFedAgo.textContent = "لم تُسجَّل أي رضعة بعد";
-    el.nextFeed.textContent = "—";
-    el.countdown.innerHTML = "&nbsp;";
-    el.nextCard.className = "card";
+  if (!c.last) {
+    card.dataset.state = "none";
+    e.last.textContent = "لم يُسجَّل بعد";
+    e.next.textContent = "";
+    e.next.hidden = true;
     return;
   }
-
-  const now = Date.now();
-  const since = now - state.lastFed;
-  el.lastFed.textContent = formatDate(state.lastFed);
-  el.lastFedAgo.textContent = since < 60000 ? "الآن" : `منذ ${formatDuration(since)}`;
-
-  const next = state.lastFed + state.interval * 3600000;
+  e.next.hidden = false;
+  const since = now - c.last;
+  const period = c.every * UNIT_MS[c.unit];
+  const next = c.last + period;
   const left = next - now;
-  el.nextFeed.textContent = formatDate(next);
-
+  e.last.textContent = `آخر مرة ${formatWhen(c.last, now)} · ` +
+    (since < 60000 ? "الآن" : `منذ ${formatDuration(since)}`);
   if (left <= 0) {
-    el.countdown.textContent = `متأخرة بـ ${formatDuration(left)}`;
-    el.nextCard.className = "card late";
+    card.dataset.state = "late";
+    e.next.textContent = `التالي ${formatWhen(next, now)} · متأخر ${formatDuration(left)}`;
   } else {
-    el.countdown.textContent = `بعد ${formatDuration(left)}`;
-    el.nextCard.className = left <= SOON_MS ? "card soon" : "card ok";
+    card.dataset.state = left <= Math.max(SOON_MIN_MS, period * 0.1) ? "soon" : "ok";
+    e.next.textContent = `التالي ${formatWhen(next, now)} · بعد ${formatDuration(left)}`;
   }
 }
 
-// The display only shows whole minutes counted from lastFed (and the next
-// feeding is a whole number of hours after it), so every visible change
-// happens on a minute boundary measured from lastFed. Render, then sleep
-// until the next such boundary instead of re-rendering every second.
-function tick() {
+function render() {
+  const items = store.list();
+  const now = Date.now();
+  const seen = new Set();
+  for (const c of items) {
+    let card = cards.get(c.id);
+    if (!card) { card = makeCard(c.id); cards.set(c.id, card); }
+    updateCard(card, c, now);
+    el.list.append(card); // appending in order also reorders
+    seen.add(c.id);
+  }
+  for (const [id, card] of cards) {
+    if (!seen.has(id)) { card.remove(); cards.delete(id); }
+  }
+  el.empty.hidden = items.length > 0 || !store.getSession();
+  el.addBtn.hidden = items.length === 0;
+  scheduleTick(items, now);
+}
+
+// Times are shown in whole minutes counted from each `last`, so the screen
+// only changes on those minute boundaries: sleep until the nearest one.
+function scheduleTick(items, now) {
   clearTimeout(tickTimer);
-  render();
-  if (!state.lastFed) return;
-  const intoMinute = (Date.now() - state.lastFed) % 60000;
-  tickTimer = setTimeout(tick, 60000 - intoMinute + 50);
+  let wait = Infinity;
+  for (const c of items) {
+    if (c.last) wait = Math.min(wait, 60000 - ((now - c.last) % 60000));
+  }
+  if (wait !== Infinity) tickTimer = setTimeout(render, wait + 50);
 }
 
-function setSync(text, isError = false) {
+// ---------- Sync status ----------
+const STATUS = {
+  loading: ["جارٍ التحميل…"], synced: ["تمت المزامنة"], saving: ["جارٍ الحفظ…"],
+  saved: ["تم الحفظ"],
+};
+function showStatus(s) {
+  const [text, isError] = s === "offline"
+    ? [store.isDirty() ? "غير متصل · محفوظ على الجهاز" : "غير متصل", true]
+    : STATUS[s] || [""];
   el.sync.textContent = text;
-  el.sync.classList.toggle("error", isError);
+  el.sync.classList.toggle("error", !!isError);
 }
 
-// ---------- Local cache ----------
-function readLocal(s) {
-  try {
-    const v = JSON.parse(localStorage.getItem(lsStateKey(s)));
-    if (v && typeof v === "object") {
-      const lastFed = typeof v.lastFed === "number" ? v.lastFed : null;
-      return {
-        lastFed,
-        fedSetAt: typeof v.fedSetAt === "number" ? v.fedSetAt : lastFed,
-        interval: clampInterval(v.interval ?? DEFAULT_INTERVAL),
-        dirty: v.dirty && typeof v.dirty === "object" ? v.dirty : {},
-      };
-    }
-  } catch (e) {}
-  return { lastFed: null, fedSetAt: null, interval: DEFAULT_INTERVAL, dirty: {} };
-}
-
-function writeLocal() {
-  try { localStorage.setItem(lsStateKey(session), JSON.stringify(state)); } catch (e) {}
-}
-
-const isDirty = () => Object.keys(state.dirty).length > 0;
-
-// ---------- MantleDB ----------
-const entryUrl = () =>
-  `${MANTLE_BASE}/${encodeURIComponent(NS_PREFIX + session)}/${ENTRY}`;
-
-async function load() {
-  const s = session;
-  const seqAtStart = editSeq;
-  setSync("جارٍ التحميل…");
-  try {
-    const res = await fetch(entryUrl(), { cache: "no-store" });
-    if (s !== session) return; // session switched meanwhile
-    if (res.status === 404) {
-      setSync(isDirty() ? "جارٍ الحفظ…" : "لا توجد بيانات بعد");
-    } else {
-      if (!res.ok) throw new Error(res.status);
-      const data = await res.json();
-      if (s !== session) return;
-      // The later edit wins: this keeps an unsaved local change, takes a
-      // newer change from another phone, and ignores a reply that predates
-      // an edit made here while the request was in flight.
-      const remoteFed = typeof data.lastFed === "number" ? data.lastFed : null;
-      const remoteSetAt = typeof data.fedSetAt === "number" ? data.fedSetAt : remoteFed;
-      if (remoteFed && (!state.fedSetAt || remoteSetAt > state.fedSetAt ||
-          (remoteSetAt === state.fedSetAt && !state.dirty.lastFed))) {
-        state.lastFed = remoteFed;
-        state.fedSetAt = remoteSetAt;
-        delete state.dirty.lastFed;
-      }
-      // Keep a local interval change that is unsaved, or was made while
-      // this request was in flight (the reply may predate it).
-      if (!state.dirty.interval && editSeq === seqAtStart) {
-        state.interval = clampInterval(data.interval ?? DEFAULT_INTERVAL);
-      }
-      writeLocal();
-      setSync("تمت المزامنة");
-    }
-  } catch (e) {
-    if (s !== session) return;
-    setSync(isDirty() ? "غير متصل · محفوظ على الجهاز" : "غير متصل", true);
-  }
-  tick();
-  if (isDirty()) flush();
-}
-
-// Send only the fields changed on this phone (PATCH merges them into the
-// stored entry, leaving the other field as another phone left it).
-async function save() {
-  if (saving) { saveAgain = true; return; }
-  if (!isDirty()) return;
-  saving = true;
-  const s = session;
-  const sent = {};
-  for (const k of Object.keys(state.dirty)) sent[k] = state[k];
-  if (state.dirty.lastFed) sent.fedSetAt = state.fedSetAt;
-  setSync("جارٍ الحفظ…");
-  try {
-    let res = await fetch(entryUrl(), {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(sent),
-    });
-    if (res.status === 404) {
-      // Entry doesn't exist yet: PATCH can't create it, so write it whole.
-      Object.assign(sent, {
-        lastFed: state.lastFed, fedSetAt: state.fedSetAt, interval: state.interval,
-      });
-      res = await fetch(entryUrl(), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(sent),
-      });
-    }
-    if (!res.ok) throw new Error(res.status);
-    if (s === session) {
-      // Clear only fields that haven't changed again since this request left.
-      for (const k of Object.keys(sent)) {
-        if (state.dirty[k] && state[k] === sent[k] &&
-            (k !== "lastFed" || state.fedSetAt === sent.fedSetAt)) {
-          delete state.dirty[k];
-        }
-      }
-      writeLocal();
-      setSync(isDirty() ? "جارٍ الحفظ…" : "تم الحفظ");
-    }
-  } catch (e) {
-    if (s === session) setSync("غير متصل · محفوظ على الجهاز", true);
-    saveAgain = false; // retry later (back online / app reopened), not in a loop
-  } finally {
-    saving = false;
-  }
-  if (saveAgain && s === session) { saveAgain = false; save(); }
-}
-
-function flush() {
-  clearTimeout(saveTimer);
-  saveTimer = null;
-  save();
-}
-
-function clampInterval(v) {
-  const n = Math.round(Number(v)) || DEFAULT_INTERVAL;
-  return Math.min(MAX_INTERVAL, Math.max(MIN_INTERVAL, n));
-}
+store.setHandlers({ onChange: render, onStatus: showStatus });
 
 // ---------- Actions ----------
-el.fedBtn.addEventListener("click", () => {
+function doneNow(id) {
+  const c = store.list().find((x) => x.id === id);
+  if (!c) return;
   // Guard against accidental double taps
-  if (state.lastFed && Date.now() - state.lastFed < 2 * 60 * 60000) {
-    if (!confirm("سُجّلت رضعة قبل أقل من ساعتين. هل تريد تسجيل رضعة جديدة؟")) return;
+  const since = Date.now() - (c.last || 0);
+  if (c.last && since < (c.every * UNIT_MS[c.unit]) / 2 &&
+      !confirm(`سُجّل «${c.name}» ${since < 60000 ? "قبل لحظات" : `قبل ${formatDuration(since)}`}. هل تريد تسجيل مرة جديدة؟`)) {
+    return;
   }
-  setLastFed(Date.now());
-});
-
-function setLastFed(ms) {
-  editSeq++;
-  state.lastFed = ms;
-  state.fedSetAt = Date.now();
-  state.dirty.lastFed = true;
-  writeLocal();
-  tick();
-  flush();
+  store.setLast(id, Date.now());
 }
 
-// ---------- Feeding at a chosen time ----------
-const pad2 = (n) => String(n).padStart(2, "0");
-// Local time in the format <input type="datetime-local"> expects.
-function toLocalInput(ms) {
-  const d = new Date(ms);
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}` +
-    `T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-}
+// ---------- Time dialog ----------
+let timeFor = null;
 
-el.customBtn.addEventListener("click", () => {
+function openTimeDialog(id) {
+  const c = store.list().find((x) => x.id === id);
+  if (!c) return;
+  timeFor = id;
   const now = Date.now();
-  el.customInput.value = toLocalInput(now);
-  el.customInput.max = toLocalInput(now);
-  el.customError.textContent = "";
-  el.customDialog.showModal();
-});
-el.cancelCustom.addEventListener("click", () => el.customDialog.close());
-el.customForm.addEventListener("submit", (e) => {
+  el.timeTitle.textContent = `وقت «${c.name}»`;
+  el.timeInput.value = toLocalInput(now);
+  el.timeInput.max = toLocalInput(now);
+  el.timeError.textContent = "";
+  el.timeDialog.showModal();
+}
+
+el.cancelTime.addEventListener("click", () => el.timeDialog.close());
+el.timeForm.addEventListener("submit", (e) => {
   e.preventDefault();
-  const ms = new Date(el.customInput.value).getTime(); // parsed as local time
-  if (!el.customInput.value || Number.isNaN(ms)) {
-    el.customError.textContent = "اختر التاريخ والوقت.";
+  const c = store.list().find((x) => x.id === timeFor);
+  if (!c) { el.timeDialog.close(); return; }
+  const ms = new Date(el.timeInput.value).getTime(); // parsed as local time
+  if (!el.timeInput.value || Number.isNaN(ms)) {
+    el.timeError.textContent = "اختر التاريخ والوقت.";
     return;
   }
   if (ms > Date.now() + 60000) {
-    el.customError.textContent = "لا يمكن اختيار وقت في المستقبل.";
+    el.timeError.textContent = "لا يمكن اختيار وقت في المستقبل.";
     return;
   }
-  if (state.lastFed && ms < state.lastFed &&
-      !confirm(`آخر رضعة مسجّلة أحدث (${formatDate(state.lastFed)}). هل تريد استبدالها بهذا الوقت؟`)) {
+  if (c.last && ms < c.last &&
+      !confirm(`آخر مرة مسجّلة أحدث (${formatDate(c.last)}). هل تريد استبدالها بهذا الوقت؟`)) {
     return;
   }
-  el.customDialog.close();
-  setLastFed(ms);
+  el.timeDialog.close();
+  store.setLast(c.id, ms);
 });
 
-function changeInterval(delta) {
-  const v = clampInterval(state.interval + delta);
-  if (v === state.interval) return;
-  editSeq++;
-  state.interval = v;
-  state.dirty.interval = true;
-  writeLocal();
-  tick();
-  // Debounce so several quick taps produce one save
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(flush, SAVE_DEBOUNCE_MS);
+// ---------- Category dialog (add / edit) ----------
+let editing = null; // id, or null when adding
+
+function fillCatForm({ emoji = "", name = "", every = 1, unit = "h" }) {
+  el.emojiInput.value = emoji;
+  el.nameInput.value = name;
+  el.everyInput.value = every;
+  el.unitInput.value = unit;
 }
-el.minus.addEventListener("click", () => changeInterval(-1));
-el.plus.addEventListener("click", () => changeInterval(1));
-el.refresh.addEventListener("click", () => load());
+
+function openCatDialog(id = null) {
+  editing = id;
+  const c = id && store.list().find((x) => x.id === id);
+  el.catTitle.textContent = c ? "تعديل" : "إضافة متابعة";
+  el.catEditOnly.hidden = !c;
+  el.catError.textContent = "";
+  fillCatForm(c || {});
+  if (c) {
+    const items = store.list();
+    const i = items.findIndex((x) => x.id === id);
+    el.moveUp.disabled = i <= 0;
+    el.moveDown.disabled = i >= items.length - 1;
+  }
+  el.catDialog.showModal();
+}
+
+for (const emoji of EMOJIS) {
+  const b = h("button", "chip emoji-chip", emoji);
+  b.type = "button";
+  b.addEventListener("click", () => { el.emojiInput.value = emoji; });
+  el.emojiChoices.append(b);
+}
+
+el.addBtn.addEventListener("click", () => openCatDialog());
+el.emptyAdd.addEventListener("click", () => openCatDialog());
+el.cancelCat.addEventListener("click", () => el.catDialog.close());
+el.catForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const name = el.nameInput.value.trim().replace(/\s+/g, " ");
+  const every = Math.round(Number(el.everyInput.value));
+  if (!name) { el.catError.textContent = "اكتب اسمًا."; return; }
+  if (!(every >= 1 && every <= 99)) { el.catError.textContent = "التكرار من 1 إلى 99."; return; }
+  const data = { name, emoji: el.emojiInput.value.trim(), every, unit: el.unitInput.value };
+  el.catDialog.close();
+  if (editing) store.update(editing, data); else store.add(data);
+});
+el.moveUp.addEventListener("click", () => { store.move(editing, -1); el.catDialog.close(); });
+el.moveDown.addEventListener("click", () => { store.move(editing, 1); el.catDialog.close(); });
+el.deleteCat.addEventListener("click", () => {
+  const c = store.list().find((x) => x.id === editing);
+  if (c && confirm(`حذف «${c.name}»؟ سيُحذف من كل الأجهزة.`)) {
+    el.catDialog.close();
+    store.remove(editing);
+  }
+});
 
 // ---------- Session ----------
 // Letters (any script), digits and dashes; spaces become dashes.
@@ -345,32 +272,27 @@ function generateSession() {
   return `${s.slice(0, 4)}-${s.slice(4, 8)}-${s.slice(8)}`;
 }
 
-const shareLink = () => {
+function shareLink() {
   const u = new URL(location.href);
   u.search = "";
   u.hash = "";
-  u.searchParams.set("s", session);
+  u.searchParams.set("s", store.getSession());
   return u.toString();
-};
+}
 
 function openSessionDialog(first = false) {
-  el.sessionInput.value = session || "";
+  el.sessionInput.value = store.getSession() || "";
   el.sessionError.textContent = "";
   el.cancelSession.hidden = first;
-  el.share.hidden = first || !session;
+  el.share.hidden = first || !store.getSession();
   el.sessionDialog.dataset.first = first ? "1" : "";
   el.sessionDialog.showModal();
 }
 
 function useSession(s) {
-  clearTimeout(saveTimer);
-  saveTimer = null;
-  session = s;
-  try { localStorage.setItem(LS_SESSION, s); } catch (e) {}
-  state = readLocal(s);
+  try { localStorage.setItem("session", s); } catch (e) {}
   el.sessionBtn.textContent = s;
-  tick();
-  load();
+  store.useSession(s);
 }
 
 el.sessionBtn.addEventListener("click", () => openSessionDialog(false));
@@ -391,7 +313,7 @@ el.sessionForm.addEventListener("submit", (e) => {
     return;
   }
   el.sessionDialog.close();
-  if (s !== session) useSession(s);
+  if (s !== store.getSession()) useSession(s);
 });
 el.share.addEventListener("click", async () => {
   const url = shareLink();
@@ -406,12 +328,15 @@ el.share.addEventListener("click", async () => {
 });
 
 // ---------- Lifecycle ----------
+el.refresh.addEventListener("click", () => store.load());
 // Reload when the app comes back on screen; other phones may have saved.
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && session) load();
+  if (document.visibilityState === "visible" && store.getSession()) store.load();
 });
-// Push changes that were saved on this phone while offline.
-window.addEventListener("online", () => { if (session && isDirty()) flush(); });
+// Send changes that were saved on this phone while offline.
+window.addEventListener("online", () => {
+  if (store.getSession() && store.isDirty()) store.save();
+});
 
 (function start() {
   // A shared link (?s=name) joins that session, then is removed from the URL.
@@ -420,16 +345,11 @@ window.addEventListener("online", () => { if (session && isDirty()) flush(); });
   if (params.has("s")) history.replaceState(null, "", location.pathname);
 
   let stored = null;
-  try { stored = localStorage.getItem(LS_SESSION); } catch (e) {}
+  try { stored = localStorage.getItem("session"); } catch (e) {}
 
   if (fromLink.length >= 4) useSession(fromLink);
   else if (stored) useSession(stored);
-  else {
-    state = readLocal("");
-    render();
-    setSync("");
-    openSessionDialog(true);
-  }
+  else { render(); openSessionDialog(true); }
 })();
 
 // ---------- Service worker: caches the app's own files for offline use ----------

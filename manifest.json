@@ -1,14 +1,14 @@
 {
   "id": "./",
-  "name": "متتبّع رضاعة الطفل",
-  "short_name": "رضعة",
-  "description": "تتبّع آخر رضعة للطفل وموعد الرضعة التالية.",
+  "name": "رعاية — مواعيد طفلك",
+  "short_name": "رعاية",
+  "description": "مواعيد طفلك في مكان واحد: الرضاعة، الأدوية، الفيتامينات، وكل ما تحدده.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#fff7f9",
-  "theme_color": "#fff7f9",
+  "background_color": "#faf6f1",
+  "theme_color": "#faf6f1",
   "icons": [
     {
       "src": "icons/icon-192.png",

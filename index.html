@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>رضعة</title>
-  <meta name="theme-color" content="#fff7f9" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#1b1820" media="(prefers-color-scheme: dark)">
-  <meta name="description" content="تتبّع آخر رضعة للطفل وموعد الرضعة التالية.">
+  <title>رعاية</title>
+  <meta name="theme-color" content="#faf6f1" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1a1512" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="مواعيد طفلك في مكان واحد: الرضاعة، الأدوية، الفيتامينات، وكل ما تحدده.">
 
   <!-- PWA -->
   <link rel="manifest" href="manifest.json">
@@ -15,73 +15,102 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="apple-mobile-web-app-title" content="رضعة">
+  <meta name="apple-mobile-web-app-title" content="رعاية">
 
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
   <main class="app">
     <header class="top">
-      <div class="title-wrap">
-        <h1>رضاعة الطفل</h1>
-        <button id="sessionBtn" class="session-btn" type="button" aria-label="الجلسة">—</button>
+      <div class="brand">
+        <svg class="logo" viewBox="0 0 100 100" aria-hidden="true">
+          <mask id="logoCut"><rect width="100" height="100" fill="#fff"/><circle cx="66" cy="38" r="27" fill="#000"/></mask>
+          <circle class="logo-moon" cx="48" cy="52" r="36" mask="url(#logoCut)"/>
+          <path class="logo-star" d="M70 22l3.2 10.8L84 36l-10.8 3.2L70 50l-3.2-10.8L56 36l10.8-3.2z"/>
+        </svg>
+        <div class="brand-text">
+          <h1>رعاية</h1>
+          <button id="sessionBtn" class="session-btn" type="button" aria-label="الجلسة">—</button>
+        </div>
       </div>
       <div class="sync-wrap">
-        <span id="sync" class="sync" aria-live="polite">جارٍ التحميل…</span>
-        <button id="refresh" class="refresh" type="button" aria-label="تحديث">↻</button>
+        <span id="sync" class="sync" aria-live="polite"></span>
+        <button id="refresh" class="icon-btn" type="button" aria-label="تحديث">↻</button>
       </div>
     </header>
 
-    <section class="card">
-      <p class="label">آخر رضعة</p>
-      <p id="lastFed" class="value">—</p>
-      <p id="lastFedAgo" class="sub">لم تُسجَّل أي رضعة بعد</p>
+    <section id="list" class="list" aria-label="المتابعات"></section>
+
+    <section id="empty" class="empty" hidden>
+      <p class="empty-title">ماذا تريد أن تتابع؟</p>
+      <p class="empty-text">أضف أي شيء يتكرر في يوم طفلك وحدد كل كم يجب أن يحدث.</p>
+      <button id="emptyAdd" class="btn-primary" type="button">＋ إضافة متابعة</button>
     </section>
 
-    <section class="card" id="nextCard">
-      <p class="label">الرضعة التالية</p>
-      <p id="nextFeed" class="value">—</p>
-      <p id="countdown" class="sub">&nbsp;</p>
-    </section>
-
-    <section class="card interval">
-      <p class="label">الفاصل الزمني</p>
-      <div class="stepper">
-        <button id="minus" class="step" type="button" aria-label="تقليل الفاصل">−</button>
-        <span class="interval-value"><span id="interval">3</span> <span id="intervalUnit">ساعات</span></span>
-        <button id="plus" class="step" type="button" aria-label="زيادة الفاصل">+</button>
-      </div>
-    </section>
-
-    <!-- RTL row: the first button sits on the right, the second on the left -->
-    <div class="feed-row">
-      <button id="fedBtn" class="fed" type="button">🍼 رضع الآن</button>
-      <button id="customBtn" class="custom-feed" type="button" aria-label="تسجيل رضعة بوقت آخر">
-        <span class="custom-icon" aria-hidden="true">🕒</span>
-        <span class="custom-text" aria-hidden="true">وقت آخر</span>
-      </button>
-    </div>
+    <button id="addBtn" class="add-btn" type="button" hidden>＋ إضافة متابعة</button>
   </main>
 
-  <dialog id="customDialog" class="dialog">
-    <form id="customForm" novalidate>
-      <h2>وقت الرضعة</h2>
-      <p class="hint">اختر وقت الرضعة إذا نسيت تسجيلها، أو لتصحيح آخر رضعة.</p>
-      <input id="customInput" class="session-input" type="datetime-local" dir="ltr" required>
-      <p id="customError" class="session-error" aria-live="polite"></p>
+  <!-- Add / edit a category -->
+  <dialog id="catDialog" class="dialog">
+    <form id="catForm" novalidate>
+      <h2 id="catTitle">إضافة متابعة</h2>
+      <div class="field">
+        <span class="field-label">الاسم</span>
+        <div class="name-row">
+          <input id="emojiInput" class="input emoji-input" type="text" maxlength="8" aria-label="رمز" placeholder="⭐">
+          <input id="nameInput" class="input" type="text" maxlength="40" placeholder="الاسم" aria-label="الاسم">
+        </div>
+      </div>
+      <div id="emojiChoices" class="chips emoji-chips" aria-label="رموز"></div>
+
+      <div class="field">
+        <span class="field-label">التكرار</span>
+        <div class="every-row">
+          <span>كل</span>
+          <input id="everyInput" class="input every-input" type="number" inputmode="numeric" min="1" max="99" aria-label="العدد">
+          <select id="unitInput" class="input unit-select" aria-label="الوحدة">
+            <option value="h">ساعات</option>
+            <option value="d">أيام</option>
+            <option value="w">أسابيع</option>
+          </select>
+        </div>
+      </div>
+
+      <p id="catError" class="form-error" aria-live="polite"></p>
+
+      <div id="catEditOnly" class="dialog-actions">
+        <button id="moveUp" class="btn-secondary" type="button">↑ أعلى</button>
+        <button id="moveDown" class="btn-secondary" type="button">↓ أسفل</button>
+        <button id="deleteCat" class="btn-danger" type="button">حذف</button>
+      </div>
       <div class="dialog-actions">
         <button class="btn-primary" type="submit">حفظ</button>
-        <button id="cancelCustom" class="btn-secondary" type="button">إلغاء</button>
+        <button id="cancelCat" class="btn-secondary" type="button">إلغاء</button>
       </div>
     </form>
   </dialog>
 
+  <!-- Log at a chosen time -->
+  <dialog id="timeDialog" class="dialog">
+    <form id="timeForm" novalidate>
+      <h2 id="timeTitle">الوقت</h2>
+      <p class="hint">اختر الوقت إذا نسيت التسجيل، أو لتصحيح آخر مرة.</p>
+      <input id="timeInput" class="input" type="datetime-local" dir="ltr" required>
+      <p id="timeError" class="form-error" aria-live="polite"></p>
+      <div class="dialog-actions">
+        <button class="btn-primary" type="submit">حفظ</button>
+        <button id="cancelTime" class="btn-secondary" type="button">إلغاء</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Session -->
   <dialog id="sessionDialog" class="dialog">
     <form id="sessionForm" novalidate>
       <h2>اسم الجلسة</h2>
       <p class="hint">الأجهزة التي تستخدم الاسم نفسه تتشارك البيانات. أي شخص يعرف الاسم يمكنه رؤيتها وتعديلها، لذا يُفضَّل اسم عشوائي.</p>
-      <input id="sessionInput" class="session-input" type="text" dir="auto" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="مثال: abcd-efgh-jkmn">
-      <p id="sessionError" class="session-error" aria-live="polite"></p>
+      <input id="sessionInput" class="input" type="text" dir="auto" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="مثال: abcd-efgh-jkmn">
+      <p id="sessionError" class="form-error" aria-live="polite"></p>
       <div class="dialog-actions">
         <button id="generate" class="btn-secondary" type="button">🎲 إنشاء اسم</button>
         <button id="share" class="btn-secondary" type="button">🔗 مشاركة</button>
@@ -93,6 +122,6 @@
     </form>
   </dialog>
 
-  <script src="js/app.js"></script>
+  <script type="module" src="js/app.js"></script>
 </body>
 </html>

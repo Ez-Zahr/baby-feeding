@@ -2,9 +2,9 @@
 // you always get the latest version (and the cache is refreshed); when
 // offline the cached copy is served. Requests to other origins (the MantleDB
 // API) are not touched — the app keeps its own data cache in localStorage.
-const CACHE = "app-v4";
+const CACHE = "app-v6";
 const ASSETS = [
-  "./", "index.html", "js/app.js", "css/style.css", "manifest.json",
+  "./", "index.html", "js/app.js", "js/store.js", "js/format.js", "css/style.css", "manifest.json",
   "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/apple-touch-icon.png",
 ];
 
