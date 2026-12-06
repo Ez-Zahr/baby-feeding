@@ -28,13 +28,14 @@
           <circle class="logo-moon" cx="48" cy="52" r="36" mask="url(#logoCut)"/>
           <path class="logo-star" d="M70 22l3.2 10.8L84 36l-10.8 3.2L70 50l-3.2-10.8L56 36l10.8-3.2z"/>
         </svg>
-        <div class="brand-text">
-          <h1>رعاية</h1>
-          <button id="sessionBtn" class="session-btn" type="button" aria-label="الجلسة">—</button>
-        </div>
+        <h1>رعاية</h1>
       </div>
+      <!-- RTL: session over status first (right), then refresh at the far left -->
       <div class="sync-wrap">
-        <span id="sync" class="sync" aria-live="polite"></span>
+        <div class="session-wrap">
+          <button id="sessionBtn" class="session-btn" type="button" aria-label="الجلسة">—</button>
+          <span id="sync" class="sync" aria-live="polite"></span>
+        </div>
         <button id="refresh" class="icon-btn" type="button" aria-label="تحديث">↻</button>
       </div>
     </header>

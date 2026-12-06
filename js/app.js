@@ -45,20 +45,17 @@ function makeCard(id) {
   const icon = h("span", "cat-icon");
   icon.setAttribute("aria-hidden", "true");
   const title = h("span", "cat-title");
-  const nameRow = h("span", "cat-name-row");
   const name = h("span", "cat-name");
-  const more = h("span", "cat-more", "⋯");
-  more.setAttribute("aria-hidden", "true");
-  nameRow.append(name, more);
   const every = h("span", "cat-every");
-  title.append(nameRow, every);
+  title.append(name, every);
   head.append(icon, title);
   const lines = h("div", "cat-lines");
   const last = h("p", "cat-line cat-last");
   const next = h("p", "cat-line cat-next");
   lines.append(last, next);
   const actions = h("div", "cat-actions");
-  // RTL: the first button sits on the right, the second on the left.
+  // RTL: the first button sits on the right, so the clock is on the right
+  // and "now" on the left.
   const done = h("button", "cat-done", "✓ الآن");
   done.type = "button";
   done.addEventListener("click", () => doneNow(id));
@@ -66,7 +63,7 @@ function makeCard(id) {
   time.type = "button";
   time.setAttribute("aria-label", "تسجيل بوقت آخر");
   time.addEventListener("click", () => openTimeDialog(id));
-  actions.append(done, time);
+  actions.append(time, done);
   card.append(head, actions, lines);
   card._el = { head, icon, name, every, last, next, done };
   return card;

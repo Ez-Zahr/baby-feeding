@@ -19,7 +19,6 @@
 const MANTLE_BASE = "https://mantledb.sh/v2";
 const NS_PREFIX = "baby-feeding-"; // internal; keep stable so sessions survive rebrands
 const ENTRY = "state";
-const LEGACY_ID = "feeding";        // id given to data from the feeding-only version
 
 export const UNITS = ["h", "d", "w"];
 const META = ["name", "emoji", "every", "unit", "order", "metaSetAt"];
@@ -64,19 +63,7 @@ function cleanCat(c) {
     order: num(c.order) ?? 0,
     metaSetAt: num(c.metaSetAt) ?? 0,
     last: num(c.last),
-    lastSetAt: num(c.lastSetAt) ?? num(c.last) ?? 0,
-  };
-}
-
-// The feeding-only version stored { lastFed, fedSetAt, interval }.
-function fromLegacy(data) {
-  if (!data || typeof data !== "object" || data.cats) return null;
-  if (num(data.lastFed) === null && num(data.interval) === null) return null;
-  return {
-    [LEGACY_ID]: cleanCat({
-      name: "رضاعة", emoji: "🍼", every: data.interval ?? 3, unit: "h", order: 0,
-      metaSetAt: 0, last: data.lastFed, lastSetAt: data.fedSetAt ?? data.lastFed,
-    }),
+    lastSetAt: num(c.lastSetAt) ?? 0,
   };
 }
 
@@ -93,12 +80,6 @@ function readLocal(s) {
         if (cc) out[id] = cc;
       }
       return { cats: out, dirty: v.dirty && typeof v.dirty === "object" ? v.dirty : {} };
-    }
-    // Cache from the feeding-only version
-    const old = JSON.parse(localStorage.getItem(`state:${s}`));
-    const legacy = fromLegacy(old);
-    if (legacy) {
-      return { cats: legacy, dirty: old.dirty?.lastFed ? { [LEGACY_ID]: { last: true } } : {} };
     }
   } catch (e) {}
   return { cats: {}, dirty: {} };
@@ -124,7 +105,6 @@ export async function load() {
   const s = session;
   const savesAtStart = saveCount;
   onStatus("loading");
-  let migrate = false;
   try {
     const res = await fetch(entryUrl(), { cache: "no-store" });
     if (s !== session) return;
@@ -138,10 +118,7 @@ export async function load() {
       // A save finished while this request was out: the reply may be older
       // than what the server holds now, so ask again.
       if (saveCount !== savesAtStart) return load();
-      let remote = data.cats;
-      const legacy = fromLegacy(data);
-      if (legacy) { remote = legacy; migrate = true; }
-      merge(remote || {});
+      merge(data.cats || {});
     }
     writeLocal();
     onStatus("synced");
@@ -150,8 +127,7 @@ export async function load() {
     onStatus("offline");
   }
   onChange();
-  if (migrate) await save({ full: true });
-  else if (isDirty()) save();
+  if (isDirty()) save();
 }
 
 function merge(remote) {
@@ -190,9 +166,9 @@ function merge(remote) {
 // ---------- Save ----------
 const pick = (obj, keys) => Object.fromEntries(keys.map((k) => [k, obj[k]]));
 
-export async function save({ full = false } = {}) {
+export async function save() {
   if (saving) { saveAgain = true; return; }
-  if (!isDirty() && !full) return;
+  if (!isDirty()) return;
   saving = true;
   const s = session;
   const sent = {}; // id → what was sent (null = delete)
@@ -205,13 +181,13 @@ export async function save({ full = false } = {}) {
   }
   onStatus("saving");
   try {
-    let res = full ? { status: 404 } : await fetch(entryUrl(), {
+    let res = await fetch(entryUrl(), {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ cats: sent }),
     });
     if (res.status === 404) {
-      // No entry yet (PATCH can't create one), or replacing the old format.
+      // No entry yet (PATCH can't create one): write everything.
       const all = {};
       for (const [id, c] of Object.entries(cats)) if (!dirty[id]?.del) all[id] = c;
       res = await fetch(entryUrl(), {
