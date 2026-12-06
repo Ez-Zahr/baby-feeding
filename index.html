@@ -4,24 +4,28 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>رضعة</title>
-  <meta name="theme-color" content="#f7a8b8">
+  <meta name="theme-color" content="#fff7f9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1b1820" media="(prefers-color-scheme: dark)">
   <meta name="description" content="تتبّع آخر رضعة للطفل وموعد الرضعة التالية.">
 
   <!-- PWA -->
   <link rel="manifest" href="manifest.json">
-  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
-  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="رضعة">
 
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
   <main class="app">
     <header class="top">
-      <h1>رضاعة الطفل</h1>
+      <div class="title-wrap">
+        <h1>رضاعة الطفل</h1>
+        <button id="sessionBtn" class="session-btn" type="button" aria-label="الجلسة">—</button>
+      </div>
       <div class="sync-wrap">
         <span id="sync" class="sync" aria-live="polite">جارٍ التحميل…</span>
         <button id="refresh" class="refresh" type="button" aria-label="تحديث">↻</button>
@@ -52,6 +56,23 @@
     <button id="fedBtn" class="fed" type="button">🍼 رضع الآن</button>
   </main>
 
-  <script src="app.js"></script>
+  <dialog id="sessionDialog" class="dialog">
+    <form id="sessionForm" novalidate>
+      <h2>اسم الجلسة</h2>
+      <p class="hint">الأجهزة التي تستخدم الاسم نفسه تتشارك البيانات. أي شخص يعرف الاسم يمكنه رؤيتها وتعديلها، لذا يُفضَّل اسم عشوائي.</p>
+      <input id="sessionInput" class="session-input" type="text" dir="auto" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="مثال: abcd-efgh-jkmn">
+      <p id="sessionError" class="session-error" aria-live="polite"></p>
+      <div class="dialog-actions">
+        <button id="generate" class="btn-secondary" type="button">🎲 إنشاء اسم</button>
+        <button id="share" class="btn-secondary" type="button">🔗 مشاركة</button>
+      </div>
+      <div class="dialog-actions">
+        <button class="btn-primary" type="submit">متابعة</button>
+        <button id="cancelSession" class="btn-secondary" type="button">إلغاء</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="js/app.js"></script>
 </body>
 </html>
